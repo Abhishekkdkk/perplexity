@@ -2,6 +2,7 @@ import supabase from "../lib/supabase.js";
 import prisma from "../lib/prisma.js";
 const verifyjwt = async (req, res, next) => {
   try {
+    //console.log("hit");
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {

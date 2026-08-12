@@ -53,7 +53,7 @@ export const AuthProvider = ({ children }) => {
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
 
-      console.log("Auth event:", event);
+     // console.log("Auth event:", event);
 
       setSession(session);
       setUser(session?.user ?? null);
@@ -80,7 +80,7 @@ export const AuthProvider = ({ children }) => {
           },
         );
 
-        console.log("User synced:", response.data);
+       // console.log("User synced:", response.data);
       } catch (error) {
         console.error(
           "Failed to sync user:",
@@ -106,7 +106,7 @@ export const AuthProvider = ({ children }) => {
         },
       );
 
-      console.log("Signup response:", response.data);
+      //console.log("Signup response:", response.data);
 
       // Backend created:
       // 1. Supabase Auth user

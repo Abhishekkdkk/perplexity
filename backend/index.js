@@ -32,47 +32,58 @@ const client = tavily({
 });
 
 app.use("/api/auth", authRoutes);
-app.post("/perplexity_search", verifyjwt, async (req, res) => {
+const processQuery = async (req, res, chatId) => {
   try {
     const query = req.body.query;
+
     if (!query) {
       return res.status(400).json({
         error: "Query is required",
       });
     }
-    const chat = await prisma.chat.create({
-      data: {
+
+    // Set title only for a new/untitled chat
+    await prisma.chat.updateMany({
+      where: {
+        id: chatId,
         userId: req.user.id,
+        title: null,
+      },
+      data: {
+        title: query.slice(0, 100),
       },
     });
 
     await prisma.message.create({
       data: {
-        chatId: chat.id,
+        chatId,
         content: query,
         role: "user",
       },
     });
+
     const searchResponse = await client.search(query, {
       searchDepth: "advanced",
     });
+
     const results = searchResponse.results;
+
     const ResponseSchema = z.object({
       answer: z.string(),
-
       sources: z.array(
         z.object({
           title: z.string(),
           url: z.string(),
         }),
       ),
-
       followUpQuestions: z.array(z.string()),
     });
+
     const prompt = Prompt_template.replace(
       "{{WEB_SEARCH_RESULTS}}",
       JSON.stringify(results),
     ).replace("{{USER_QUERY}}", query);
+
     const response = await ai.models.generateContent({
       model: "gemini-3.1-flash-lite",
       contents: prompt,
@@ -81,23 +92,152 @@ app.post("/perplexity_search", verifyjwt, async (req, res) => {
         responseMimeType: "application/json",
       },
     });
+
     const data = JSON.parse(response.text);
+
     const parsedResponse = ResponseSchema.parse(data);
+
     await prisma.message.create({
       data: {
-        chatId: chat.id,
+        chatId,
         content: parsedResponse.answer,
         role: "assistant",
       },
     });
-    res.status(200).json(parsedResponse);
+
+    return res.status(200).json({
+      chatId,
+      ...parsedResponse,
+    });
   } catch (error) {
     console.error(error);
-    res.status(500).json({
+
+    return res.status(500).json({
+      error: error.message,
+    });
+  }
+};
+app.post("/perplexity_search", verifyjwt, async (req, res) => {
+  try {
+    const chat = await prisma.chat.create({
+      data: {
+        userId: req.user.id,
+      },
+    });
+
+    return processQuery(req, res, chat.id);
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
       error: error.message,
     });
   }
 });
+app.post("/perplexity_search/:id", verifyjwt, async (req, res) => {
+  try {
+    const chatId = req.params.id;
+
+    const chat = await prisma.chat.findFirst({
+      where: {
+        id: chatId,
+        userId: req.user.id,
+      },
+    });
+
+    if (!chat) {
+      return res.status(404).json({
+        error: "Chat not found",
+      });
+    }
+
+    return processQuery(req, res, chatId);
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      error: error.message,
+    });
+  }
+});
+
+app.get("/api/history", verifyjwt, async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const allChats = await prisma.chat.findMany({
+      where: {
+        userId,
+      },
+      orderBy: {
+        updatedAt: "desc",
+      },
+      select: {
+        id: true,
+        title: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    return res.status(200).json({
+      history: allChats,
+    });
+  } catch (error) {
+    console.error("History error:", error);
+
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
+app.get("/api/history/:id", verifyjwt, async (req, res) => {
+  try {
+    const chatId = req.params.id;
+
+    const chat = await prisma.chat.findFirst({
+      where: {
+        id: chatId,
+        userId: req.user.id,
+      },
+    });
+
+    if (!chat) {
+      return res.status(404).json({
+        message: "Chat not found",
+      });
+    }
+
+    const messages = await prisma.message.findMany({
+      where: {
+        chatId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+      select: {
+        role: true,
+        content: true,
+      },
+    });
+
+    return res.status(200).json({
+      chatId,
+      title: chat.title,
+      messages,
+    });
+  } catch (error) {
+    console.error("History error:", error);
+
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });

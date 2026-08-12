@@ -24,6 +24,7 @@ model Chat {
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  Message[]
+  title     String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
